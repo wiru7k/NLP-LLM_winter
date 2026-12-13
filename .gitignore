@@ -1,0 +1,10 @@
+data/
+*.zip
+*.csv
+*.pt
+*.safetensors
+*.bin
+.ipynb_checkpoints/
+__pycache__/
+.venv/
+.env
