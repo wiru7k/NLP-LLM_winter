@@ -9,3 +9,4 @@ __pycache__/
 .venv/
 .env
 .avito_runs/
+v3/rubert-tiny2/
