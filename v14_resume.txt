@@ -1,0 +1,90 @@
+# В исходной V14 после ошибки в разделе 6 запустите весь этот текст в одной новой ячейке.
+# По завершении переходите к разделу 7. Модель повторно не загружается.
+if not globals().get("replicas") or "restore" not in globals():
+    raise RuntimeError("В этой сессии нет загруженной V14. Используйте обновлённый ноутбук.")
+gc.collect()
+torch.cuda.empty_cache()
+device, reader = max(replicas, key=lambda pair: torch.cuda.mem_get_info(pair[0])[0])
+BLOCK_TOKENS = 256
+saved = restore()
+print("Продолжаем на",device,"• записей в кэше",len(saved))
+
+
+@torch.inference_mode()
+def score_one(model, j, block):
+    device = model.get_input_embeddings().weight.device
+    ids = torch.tensor([j["ids"]], device=device)
+    past = None
+    for piece in ids.split(block, dim=1):
+        output = model(input_ids=piece, past_key_values=past, use_cache=True, logits_to_keep=1)
+        past = output.past_key_values
+        logits = output.logits[0, -1].float()
+        del output
+    del past
+    if not torch.isfinite(logits).all():
+        raise FloatingPointError("Некорректные оценки Qwen")
+    options = j["options"]
+    valid = logits.log_softmax(-1)[label_ids[: len(options)]].cpu()
+    probs = valid.softmax(-1)
+    pos = int(probs.argmax())
+    return dict(
+        id=j["id"],
+        stage=j["stage"],
+        choice=options[pos],
+        position=pos,
+        score=float(probs[pos]),
+        mass=float(valid.exp().sum()),
+        probs=dict(zip(options, probs.tolist())),
+    )
+
+def safe_score(model, j):
+    block = min(BLOCK_TOKENS, len(j["ids"]))
+    while True:
+        try:
+            return score_one(model, j, block)
+        except torch.cuda.OutOfMemoryError:
+            pass
+        gc.collect()
+        torch.cuda.empty_cache()
+        if block <= 64:
+            print("Недостаточно памяти, оставляем исходный ответ", j["id"])
+            return None
+        block = max(64, block // 2)
+        print("Повторяем с блоком", block)
+
+def process(items, name):
+    usable = [j for j in items if len(j["ids"]) <= MAX_LEN]
+    keys = {j["id"]: job_key(j) for j in usable}
+    assert len(usable) == len(keys)
+    missing = [j for j in usable if keys[j["id"]] not in saved]
+    print(name, "• осталось", len(missing), "• сверх лимита", len(items) - len(usable))
+    skipped = 0
+    with cache.open("a", encoding="utf-8") as f:
+        for j in tqdm(sorted(missing, key=lambda x: len(x["ids"])), desc=name, mininterval=10):
+            rec = safe_score(reader, j)
+            if rec is None:
+                skipped += 1
+                continue
+            key = keys[j["id"]]
+            rec.update(key=key, tag=tag)
+            f.write(json.dumps(rec, ensure_ascii=False, allow_nan=False) + "\n")
+            f.flush()
+            saved[key] = rec
+    print(name, "• пропусков из-за памяти", skipped)
+    return {i: saved[key] for i, key in keys.items() if key in saved}
+
+with torch.cuda.device(device):
+    probe = min(jobs, key=lambda j: len(j["ids"]))
+    check = safe_score(reader, probe)
+    if check is None:
+        raise RuntimeError(
+            "Не хватает памяти даже для короткого чата. Проверьте, что в чистой сессии включены T4 ×2."
+        )
+    assert abs(sum(check["probs"].values()) - 1) < 1e-4
+    print("Проверка пройдена")
+    first = process(jobs, "Первый проход")
+    second_jobs = [make_job(i, x) for i, x in first.items() if x["choice"] not in (base[i], OTHER)]
+    print("На повторную проверку", len(second_jobs))
+    second = process(second_jobs, "Второй проход")
+    print("Одинаковый ответ в двух проходах", sum(x["choice"] == first[i]["choice"] for i, x in second.items()))
+print("Готово. Продолжайте с раздела 7.")
