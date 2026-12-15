@@ -1,9 +1,0 @@
-[
-  {"stage":"Старт", "macro":0.79333, "Goods":0.877, "Realty":0.824, "Services":0.596, "Transport":0.877},
-  {"stage":"V4", "macro":0.84899, "Goods":0.911, "Realty":0.876, "Services":0.702, "Transport":0.907},
-  {"stage":"V5", "macro":0.84871, "Goods":0.911, "Realty":0.876, "Services":0.701, "Transport":0.907},
-  {"stage":"V7", "macro":0.85212, "Goods":0.925, "Realty":0.876, "Services":0.673, "Transport":0.935},
-  {"stage":"V8", "macro":0.87538, "Goods":0.926, "Realty":0.884, "Services":0.755, "Transport":0.936},
-  {"stage":"V10", "macro":0.87929, "Goods":0.931, "Realty":0.905, "Services":0.742, "Transport":0.939},
-  {"stage":"Финал", "macro":0.88409, "Goods":0.931, "Realty":0.905, "Services":0.763, "Transport":0.938}
-]
